@@ -31,6 +31,11 @@ function waitForHealth(port, timeoutMs = 30000) {
 }
 
 async function startServer() {
+  // The packaged app enforces offline product-key licensing (owner
+  // directive 2026-12-10): without an active licence the local API refuses
+  // data requests and the window shows the activation screen instead.
+  // Dev / Codespace runs leave this unset, so they stay unenforced.
+  process.env.SCHOOLEX_ENFORCE_LICENSE = '1';
   // DB lives in the per-user app data folder, NOT the install folder.
   const userData = app.getPath('userData');
   process.env.SCHOOLEX_DB = path.join(userData, 'schoolex.db');
