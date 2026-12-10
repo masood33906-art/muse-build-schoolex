@@ -14,7 +14,8 @@ import {
   Download,
   FileArchive,
   AlertTriangle,
-  Wrench
+  Wrench,
+  KeyRound
 } from 'lucide-react';
 import { 
   SchoolSettings, 
@@ -28,6 +29,7 @@ import {
 import { getBillingStartMonth, setBillingStartMonth } from '../utils/studentFeeLedgerHelper';
 import { downloadBackup, restoreBackup } from '../utils/backup';
 import { downloadDataExport } from '../utils/dataExport';
+import { fetchLicenseStatus, type LicenseStatus } from '../utils/licenseClient';
 import { resetSystem } from '../utils/systemActions';
 import { Student, ClassInfo, StaffMember, AttendanceRecord } from '../types';
 import { TemplatesSubmodule } from './TemplatesSubmodule';
@@ -76,6 +78,16 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
   const [isRestoring, setIsRestoring] = useState<boolean>(false);
   const [resetStep, setResetStep] = useState<0 | 1 | 2>(0);
   const [isResetting, setIsResetting] = useState<boolean>(false);
+
+  // Offline licence status (owner directive 2026-12-10): shown in the
+  // System card so a school can see when its 30-day licence ends. null
+  // while loading, or when licensing is not enforced (demo / dev).
+  const [license, setLicense] = useState<LicenseStatus | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void fetchLicenseStatus().then((s) => { if (!cancelled) setLicense(s); });
+    return () => { cancelled = true; };
+  }, []);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -312,6 +324,30 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
       </div>
 
       <div className="grid grid-cols-1 gap-3">
+        {/* Licence — offline product key (owner directive 2026-12-10). Only
+            shown when licensing is enforced (packaged app); hidden in the
+            demo / dev, where there is no licence. */}
+        {license !== null && license.enforced && (
+          <div className="p-4 rounded-xl bg-emerald-500/5 border border-emerald-500/25 space-y-2">
+            <h3 className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+              <KeyRound className="w-4 h-4 text-emerald-400" />
+              Licence
+            </h3>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              {license.status === 'active' && license.expiresAt ? (
+                <>
+                  Your licence is active until{' '}
+                  <span className="text-slate-200 font-semibold">
+                    {new Date(license.expiresAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+                  </span>{' '}
+                  ({license.daysLeft} {license.daysLeft === 1 ? 'day' : 'days'} left). When it expires, SchoolEx will ask for a new product key — your data stays safe.
+                </>
+              ) : (
+                'No active licence. SchoolEx will ask for a product key on the next launch.'
+              )}
+            </p>
+          </div>
+        )}
         {/* Reset System */}
         <div className="p-4 rounded-xl bg-rose-500/5 border border-rose-500/25 space-y-2.5">
           <h3 className="text-xs font-bold text-rose-300 flex items-center gap-1.5">

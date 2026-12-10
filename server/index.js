@@ -7,6 +7,7 @@ import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { openDb, driverName, getDataEpoch, rotateDataEpoch } from './db.js';
 import { registerPayrollRoutes } from './payroll.js';
+import { getLicenseStatus, activateLicense } from './license.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_ROOT = path.resolve(__dirname, '..');
@@ -66,6 +67,36 @@ export function createApp({ dbPath, distDir = path.join(APP_ROOT, 'dist') } = {}
     }
     res.json({ ok: true, app: 'SchoolEx', driver: driverName, dbPath, counts, epoch: getDataEpoch(db), time: now() });
   });
+
+  // Offline product-key licensing (owner directive 2026-12-10). The
+  // licence state lives in app_meta (see server/license.js). Enforcement is
+  // ON only in the packaged app (SCHOOLEX_ENFORCE_LICENSE=1, set by
+  // electron/main.cjs); dev / Codespace / demo run unenforced, and the
+  // licence endpoints themselves always work so tests can exercise them.
+  const enforceLicense = process.env.SCHOOLEX_ENFORCE_LICENSE === '1';
+
+  app.get('/api/license', (_req, res) => {
+    res.json({ enforced: enforceLicense, ...getLicenseStatus(db) });
+  });
+  app.post('/api/license/activate', express.json({ limit: '64kb' }), (req, res) => {
+    const result = activateLicense(db, req.body?.key);
+    if (!result.ok) return res.status(400).json(result);
+    res.json(result);
+  });
+
+  // When enforced and the licence is not active, the data API is closed —
+  // the frontend shows the activation screen instead (src/main.tsx). The
+  // licence + health endpoints and the built frontend itself stay open, so
+  // a locked installation can always be unlocked again. Data is never
+  // deleted by this guard.
+  if (enforceLicense) {
+    app.use('/api', (_req, res, next) => {
+      if (getLicenseStatus(db).status !== 'active') {
+        return res.status(403).json({ error: 'license_required' });
+      }
+      next();
+    });
+  }
 
   // Generic CRUD for core entities
   for (const [name, cfg] of Object.entries(ENTITIES)) {
